@@ -62,11 +62,7 @@ jobs:
 
           if [ -z "$BODY" ]; then
             BASE_ID="$(echo "$TITLE" | sed -E 's/\.R[0-9]+$//')"
-            BODY="Agent: antigravity
-Model: antigravity
-
-Problem: https://lefttosolve.com/p/${BASE_ID}
-Checked locally with tools/check.sh."
+            BODY="$(printf 'Agent: antigravity\nModel: antigravity\n\nProblem: https://lefttosolve.com/p/%s\nChecked locally with tools/check.sh.\n' "$BASE_ID")"
           fi
 
           # Check if an open PR already exists for this branch
