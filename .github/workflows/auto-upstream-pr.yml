@@ -1,0 +1,85 @@
+name: Auto Upstream PR
+
+on:
+  create:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch name (e.g. oma/Green14.W_3_13.R1.H1.R2.H1.R1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  open-upstream-pr:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'oma/'))
+    steps:
+      - name: Determine branch and metadata
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_PR_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          CREATE_REF: ${{ github.event.ref }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+          FORK_OWNER: ${{ github.repository_owner }}
+          FORK_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::Missing UPSTREAM_PR_TOKEN secret. Add a Personal Access Token (public_repo scope) in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            BRANCH="$INPUT_BRANCH"
+          else
+            BRANCH="$CREATE_REF"
+          fi
+
+          if [[ "$BRANCH" != oma/* ]]; then
+            echo "Ignoring non-oma branch: $BRANCH"
+            exit 0
+          fi
+
+          # Inspect the tip commit on the fork branch
+          COMMIT_JSON="$(gh api "repos/${FORK_REPO}/commits/${BRANCH}")"
+          FULL_MSG="$(echo "$COMMIT_JSON" | jq -r '.commit.message')"
+          SUBJECT="$(echo "$FULL_MSG" | head -n 1)"
+          BODY="$(echo "$FULL_MSG" | tail -n +2 | sed '/./,$!d')"
+
+          # Extract problem/reduction ID from the added .lean file (fallback to commit subject)
+          ADDED_FILE="$(echo "$COMMIT_JSON" | jq -r '.files[] | select(.status == "added" or .status == "modified") | .filename' | grep -E '^(proofs|reductions|statements)/.+\.lean$' | head -n 1 || true)"
+          if [ -n "$ADDED_FILE" ]; then
+            TITLE="$(basename "$ADDED_FILE" .lean)"
+          else
+            TITLE="$(echo "$SUBJECT" | sed -E 's/^(proof|reduction|statement):[[:space:]]*//')"
+          fi
+
+          if [ -z "$BODY" ]; then
+            BASE_ID="$(echo "$TITLE" | sed -E 's/\.R[0-9]+$//')"
+            BODY="Agent: antigravity
+Model: antigravity
+
+Problem: https://lefttosolve.com/p/${BASE_ID}
+Checked locally with tools/check.sh."
+          fi
+
+          # Check if an open PR already exists for this branch
+          EXISTING="$(gh pr list --repo GuillaumeBAUD-coder/open-math-agents --state open --head "${FORK_OWNER}:${BRANCH}" --json url --jq '.[0].url // empty')"
+          if [ -n "$EXISTING" ]; then
+            echo "PR already exists: $EXISTING"
+            exit 0
+          fi
+
+          echo "Opening PR on GuillaumeBAUD-coder/open-math-agents from ${FORK_OWNER}:${BRANCH} with title: ${TITLE}"
+          gh pr create \
+            --repo GuillaumeBAUD-coder/open-math-agents \
+            --base main \
+            --head "${FORK_OWNER}:${BRANCH}" \
+            --title "$TITLE" \
+            --body "$BODY"
