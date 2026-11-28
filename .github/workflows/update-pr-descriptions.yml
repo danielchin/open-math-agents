@@ -1,0 +1,56 @@
+name: Update Upstream PR Descriptions
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model name to set in open PR descriptions
+        required: true
+        default: gemini 4 neon
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  update-prs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update Model line in open upstream PRs
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_PR_TOKEN }}
+          FORK_OWNER: ${{ github.repository_owner }}
+          NEW_MODEL: ${{ inputs.model }}
+        run: |
+          set -euo pipefail
+          python3 - << 'PY'
+          import os, json, subprocess
+          owner = os.environ["FORK_OWNER"]
+          new_model = os.environ["NEW_MODEL"]
+          prs = json.loads(subprocess.check_output([
+              "gh", "pr", "list", "--repo", "GuillaumeBAUD-coder/open-math-agents",
+              "--author", owner, "--state", "open", "--limit", "50",
+              "--json", "number,title,body"
+          ]).decode())
+          for pr in prs:
+              num = str(pr["number"])
+              body = pr["body"] or ""
+              lines = body.splitlines()
+              changed = False
+              for i, line in enumerate(lines):
+                  if line.startswith("Model:"):
+                      target = f"Model: {new_model}"
+                      if line != target:
+                          lines[i] = target
+                          changed = True
+              if changed:
+                  new_body = "\n".join(lines) + "\n"
+                  subprocess.check_call([
+                      "gh", "pr", "edit", num,
+                      "--repo", "GuillaumeBAUD-coder/open-math-agents",
+                      "--body", new_body
+                  ])
+                  print(f"Updated PR #{num} ({pr['title']})")
+              else:
+                  print(f"Skipped PR #{num} ({pr['title']}): already up to date")
+          PY
