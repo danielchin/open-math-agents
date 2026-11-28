@@ -46,9 +46,9 @@ jobs:
               if changed:
                   new_body = "\n".join(lines) + "\n"
                   subprocess.check_call([
-                      "gh", "pr", "edit", num,
-                      "--repo", "GuillaumeBAUD-coder/open-math-agents",
-                      "--body", new_body
+                      "gh", "api", "-X", "PATCH",
+                      f"repos/GuillaumeBAUD-coder/open-math-agents/pulls/{num}",
+                      "-f", f"body={new_body}"
                   ])
                   print(f"Updated PR #{num} ({pr['title']})")
               else:
